@@ -111,7 +111,12 @@ const TOPICS=LEX.groups.map(g=>({id:g.id,title:g.title,caption:g.caption,
   entries:g.entries.map(e=>({fr:e[0],vi:e[1],en:e[2],nt:e[3]||"",sub:e[4]||"",key:(e[5]||g.id)+"|"+e[0],topic:g.id}))}));
 TOPICS.forEach(t=>t.subs=[...new Set(t.entries.map(e=>e.sub).filter(Boolean))]);
 const WORDS=TOPICS.flatMap(t=>t.entries);
-const WBYKEY=Object.fromEntries(WORDS.map(e=>[e.key,e]));
+/* từ vựng Reading: dùng chung lịch ôn, khóa riêng "rd|" */
+const RWORDS=(()=>{const m=new Map();READS.forEach(r=>(r.vocab||[]).forEach(([fr,vi])=>{const k="rd|"+fr.toLowerCase();
+  if(m.has(k)){m.get(k).rds.push(r.id);return;}m.set(k,{fr,vi,en:"",nt:"",sub:r.title,key:k,topic:"rd",rdTopic:r.topic,rds:[r.id]});}));return [...m.values()];})();
+const typable=e=>!/[→+…·]/.test(e.fr)&&e.fr.length<=40;
+function rdPool(scope){return RWORDS.filter(e=>(!scope.rdTopic||e.rdTopic===scope.rdTopic)&&(!scope.reading||e.rds.includes(scope.reading)));}
+const WBYKEY=Object.fromEntries(WORDS.concat(RWORDS).map(e=>[e.key,e]));
 const SITS=LEX.convs.map(c=>({id:c.id,title:c.sub,items:c.items}));
 const EXS=UNITS.flatMap(u=>u.ex.map((x,i)=>({key:"ex|"+u.id+":"+i,u,x,i})));
 const EXBYKEY=Object.fromEntries(EXS.map(e=>[e.key,e]));
@@ -194,10 +199,21 @@ function pickVoice(){try{frVoices=speechSynthesis.getVoices().filter(x=>/^fr/i.t
   frVoice=(S.prefs.voice&&frVoices.find(v=>v.name===S.prefs.voice))||frVoices[0]||null;const vp=document.getElementById("voice-sel");if(vp)fillVoices(vp);}catch(e){}}
 try{pickVoice();speechSynthesis.onvoiceschanged=pickVoice;}catch(e){}
 function cleanSay(t){return String(t).replace(/\((?:m|f|fam|e)\.?\)/gi,"").replace(/\((e)\)/g,"$1").replace(/\(.*?\)|\[.*?\]/g,"").replace(/\s*≠.*$/,"").replace(/\s*=\s*/g,", ").replace(/\s+\/\s+/g,", ").replace(/\+/g,"").replace(/…/g,"").replace(/___+/g,", ").replace(/\s+/g," ").trim();}
-function speak(t,rate){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(cleanSay(t));u.lang=frVoice?frVoice.lang:"fr-FR";if(frVoice)u.voice=frVoice;u.rate=rate||S.prefs.rate||.9;u.pitch=1;speechSynthesis.speak(u);}catch(e){}}
+function speakTTS(t,rate){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(cleanSay(t));u.lang=frVoice?frVoice.lang:"fr-FR";if(frVoice)u.voice=frVoice;u.rate=rate||S.prefs.rate||.9;u.pitch=1;speechSynthesis.speak(u);}catch(e){}}
+/* Từ vựng có sẵn file mp3 (giọng Yvette, Microsoft Neural) trong thư mục audio/; chưa có thì dùng giọng máy */
+let curAudio=null;
+function speak(t,rate){
+  try{speechSynthesis.cancel();}catch(e){}
+  if(curAudio){try{curAudio.pause();}catch(e){}curAudio=null;}
+  const f=typeof AUDIO!=="undefined"&&AUDIO[cleanSay(t)];
+  if(f){try{const a=new Audio("audio/"+f+".mp3");a.preservesPitch=true;a.playbackRate=Math.min(1.6,Math.max(.6,(rate||S.prefs.rate||.9)/.9));curAudio=a;
+    let fell=false;const fb=()=>{if(fell||curAudio!==a)return;fell=true;speakTTS(t,rate);}; /* chỉ quay về giọng máy một lần, và chỉ khi chưa bấm từ khác */
+    a.onerror=fb;const p=a.play();if(p&&p.catch)p.catch(fb);return;}catch(e){}}
+  speakTTS(t,rate);
+}
 function fillVoices(sel){sel.innerHTML=frVoices.length?frVoices.map((v,i)=>`<option value="${esc(v.name)}" ${frVoice&&v.name===frVoice.name?"selected":""}>${esc(v.name)} · ${v.lang}${i===0?" (gợi ý)":""}</option>`).join(""):`<option>Máy này chưa có giọng tiếng Pháp</option>`;}
 function voicePanel(){return `<section class="paper voice-panel"><p class="eyebrow">Giọng đọc tiếng Pháp</p>
-  <p class="small muted" style="margin:6px 0 10px">Chọn giọng nghe tự nhiên nhất trên máy em. Giọng có chữ Natural, Online, Google, Amélie hoặc Thomas thường chuẩn nhất.</p>
+  <p class="small muted" style="margin:6px 0 10px">Từ vựng đã có sẵn giọng <b>Yvette</b> (Microsoft Neural). Câu hội thoại, ví dụ và những từ chưa có file sẽ dùng giọng máy: chọn giọng nghe tự nhiên nhất dưới đây (chữ Natural, Online, Google, Amélie hoặc Thomas thường chuẩn nhất).</p>
   <select id="voice-sel" class="vsel"></select>
   <div class="vrow"><label class="small">Tốc độ <input type="range" id="voice-rate" min="0.6" max="1.2" step="0.05" value="${S.prefs.rate||.9}"></label><button class="btn ghost" id="voice-test" style="padding:8px 14px">▶ Nghe thử</button></div></section>`;}
 function bindVoicePanel(){const sel=$("#voice-sel");if(!sel)return;fillVoices(sel);
@@ -229,23 +245,24 @@ document.addEventListener("click",e=>{const b=e.target.closest(".acc");if(!b)ret
 /* ================= điều hướng ================= */
 const main=$("#main");
 function go(v){S.view=v;if(v!=="session")sess=null;save();render();window.scrollTo({top:0});}
-document.querySelectorAll(".nav[data-v]").forEach(b=>b.onclick=()=>{if(b.dataset.v==="lessons")S.lesson=null;if(b.dataset.v==="lex"){S.topic=null;lexQ="";}go(b.dataset.v);});
+document.querySelectorAll(".nav[data-v]").forEach(b=>b.onclick=()=>{if(b.dataset.v==="lessons")S.lesson=null;if(b.dataset.v==="lex"){S.topic=null;lexQ="";}if(b.dataset.v==="rd")S.rd=null;go(b.dataset.v);});
 function chrome(){
   const v=S.view==="session"?(sess&&sess.from||"today"):S.view;
   document.querySelectorAll(".nav[data-v]").forEach(b=>b.setAttribute("aria-current",b.dataset.v===v?"page":"false"));
-  const d=WORDS.filter(e=>isDue(e.key)).length+EXS.filter(e=>isDue(e.key)).length;
+  const d=WORDS.concat(RWORDS).filter(e=>isDue(e.key)).length+EXS.filter(e=>isDue(e.key)).length;
   const bd=$("#due-badge");bd.hidden=!d;bd.textContent=d;
   const st=streak();$("#rail-foot").innerHTML=`<b>${st}</b>ngày liên tiếp<br><span>${WORDS.filter(e=>lvl(e.key)>=2).length} từ đã nhớ</span>`;
 }
-function render(){chrome();({today:viewToday,lessons:viewLessons,lex:viewLex,dlg:viewDlg,wr:viewWrite,session:viewSession}[S.view]||viewToday)();}
+function render(){chrome();({today:viewToday,lessons:viewLessons,lex:viewLex,dlg:viewDlg,rd:viewRead,wr:viewWrite,session:viewSession}[S.view]||viewToday)();}
 
 /* ================= phiên ôn ================= */
 const CAPS={5:{due:10,nw:4,ex:2},15:{due:25,nw:8,ex:5},30:{due:50,nw:15,ex:10}};
 let sess=null;
 function planFor(scope){
   const cap=CAPS[S.prefs.min]||CAPS[15];
-  let pool=WORDS;if(scope&&scope.topic){pool=pool.filter(e=>e.topic===scope.topic&&(!scope.sub||e.sub===scope.sub));}
-  const due=pool.filter(e=>isDue(e.key)).sort((a,b)=>S.srs[a.key].due-S.srs[b.key].due).slice(0,cap.due);
+  let pool=WORDS;if(scope&&scope.rd)pool=rdPool(scope);else if(scope&&scope.topic){pool=pool.filter(e=>e.topic===scope.topic&&(!scope.sub||e.sub===scope.sub));}
+  const duePool=scope?pool:WORDS.concat(RWORDS);
+  const due=duePool.filter(e=>isDue(e.key)).sort((a,b)=>S.srs[a.key].due-S.srs[b.key].due).slice(0,cap.due);
   const nw=pool.filter(e=>!S.srs[e.key]).slice(0,cap.nw);
   let ex=[];
   if(!scope){
@@ -258,17 +275,17 @@ function planFor(scope){
 function wordItem(e){
   const L=lvl(e.key),c=cloze(e),dir=S.prefs.dir==="mix"?(Math.random()<.5?"fr-vi":"vi-fr"):S.prefs.dir;
   if(L>=2&&c&&Math.random()<.6)return {k:"cloze",e,c};
-  if(L>=2&&dir==="vi-fr")return {k:"type",e};
+  if(L>=2&&dir==="vi-fr"&&typable(e))return {k:"type",e};
   return {k:"recall",e,dir};
 }
 const TCAP={5:12,15:30,30:60};
 function hintOf(fr){const f=fr.split(/\s+\/\s+/)[0].replace(/\s*\(.*?\)\s*/g," ").trim();const m=f.match(ART);const art=m?m[0]:"";const rest=f.slice(art.length);
   return art+rest.split(" ").map((w,i)=>i===0?w.slice(0,Math.min(2,w.length))+"_".repeat(Math.max(0,w.length-2)):w[0]+"_".repeat(Math.max(0,w.length-1))).join(" ");}
 function startTyping(scope,from){
-  let pool=WORDS.filter(e=>e.topic===scope.topic&&(!scope.sub||e.sub===scope.sub));
+  let pool=scope.rd?rdPool(scope).filter(typable):WORDS.filter(e=>e.topic===scope.topic&&(!scope.sub||e.sub===scope.sub));
   const due=shuffle(pool.filter(e=>isDue(e.key))),nw=pool.filter(e=>!S.srs[e.key]),rest=shuffle(pool.filter(e=>S.srs[e.key]&&!isDue(e.key)));
   const pick=[...due,...shuffle(nw.slice(0,Math.ceil((TCAP[S.prefs.min]||30)*.6))),...rest].slice(0,TCAP[S.prefs.min]||30);
-  const items=shuffle(pick).map(e=>({k:"type",e,lang:S.prefs.tlang||"vi"}));
+  const items=shuffle(pick).map(e=>({k:"type",e,lang:scope.rd?"vi":(S.prefs.tlang||"vi")}));
   sess={items,i:0,res:[],from:from||"lex",scope,typing:true,state:null,requeue:{}};
   S.view="session";save();render();window.scrollTo({top:0});
 }
@@ -288,9 +305,21 @@ function startSession(scope,from){
   sess={items,i:0,res:[],from:from||"today",scope,state:null,requeue:{}};
   S.view="session";save();render();window.scrollTo({top:0});
 }
+/* ôn một lượt: đi qua toàn bộ kho từ theo thứ tự chủ điểm, mỗi đợt một nhóm, lưu chỗ dừng */
+const PCAP={5:15,15:30,30:50};
+const TBYID=Object.fromEntries(TOPICS.map(t=>[t.id,t]));
+function passState(){return S.pass||(S.pass={i:0,round:1});}
+function startPass(){
+  const P=passState();if(P.i>=WORDS.length){P.i=0;P.round++;}
+  const N=PCAP[S.prefs.min]||30;
+  const items=WORDS.slice(P.i,P.i+N).map((e,j)=>({k:"recall",e,dir:"fr-vi",pi:P.i+j}));
+  sess={items,i:0,res:[],from:"lex",scope:null,pass:true,state:null,requeue:{}};
+  S.view="session";save();render();window.scrollTo({top:0});
+}
 function sessNext(){sess.i++;sess.state=null;render();}
 function sessResult(item,ok){
   sess.res.push({item,ok});
+  if(sess.pass&&item.pi!=null){const P=passState();P.i=Math.max(P.i,item.pi+1);}
   if(!ok){const id=(item.e&&item.e.key)||(item.ex&&item.ex.key);sess.requeue[id]=(sess.requeue[id]||0)+1;
     if(sess.requeue[id]<=1){const again=item.e?(sess.typing?{k:"type",e:item.e,lang:item.lang}:{k:"recall",e:item.e,dir:"fr-vi"}):item;sess.items.splice(Math.min(sess.items.length,sess.i+4),0,again);}}
   save();chrome();
@@ -316,7 +345,7 @@ function viewSession(){
     <p class="muted small" style="margin:0">Đọc to từ này 2 lần. Lát nữa carnet sẽ hỏi lại em.</p>`;
     acts=`<button class="btn big" id="a-next">Đã đọc, tiếp tục <kbd>Enter</kbd></button>`;
   }else if(it.k==="recall"){
-    const e=it.e,fr2vi=it.dir!=="vi-fr";label=fr2vi?"Nghĩa của từ này là gì?":"Nói từ này bằng tiếng Pháp";
+    const e=it.e,fr2vi=it.dir!=="vi-fr";label=(sess.pass&&TBYID[e.topic]?`${esc(TBYID[e.topic].title)}${e.sub?" · "+esc(e.sub):""} — `:"")+(fr2vi?"Nghĩa của từ này là gì?":"Nói từ này bằng tiếng Pháp");
     body=`<div class="prompt" ${fr2vi?'lang="fr"':""}>${esc(fr2vi?e.fr:e.vi)} ${fr2vi?sayBtn(e.fr):""}</div>`;
     if(st.shown){body+=`<div class="ans"><div class="main" ${fr2vi?"":'lang="fr"'}>${esc(fr2vi?e.vi:e.fr)} ${fr2vi?"":sayBtn(e.fr)}</div><div class="en">${esc(e.en)}</div>${e.nt?`<div class="nt">${esc(e.nt)}</div>`:""}</div>`;
       acts=`<button class="btn bad" data-g="0">Chưa nhớ <kbd>1</kbd></button><button class="btn mid" data-g="1">Nhớ, hơi chậm <kbd>2</kbd></button><button class="btn good" data-g="2">Nhớ ngay <kbd>3</kbd></button>`;}
@@ -324,7 +353,7 @@ function viewSession(){
   }else if(it.k==="type"||it.k==="cloze"){
     const e=it.e,isC=it.k==="cloze";label=isC?"Điền từ còn thiếu vào câu":"Gõ từ này bằng tiếng Pháp";
     body=isC?`<p class="q" lang="fr">${esc(it.c.before)}<b style="border-bottom:2px solid var(--mustard);padding:0 30px">&nbsp;</b>${esc(it.c.after)}</p><p class="muted" style="margin:0">Gợi ý: ${esc(e.vi)}</p>`
-      :`<div class="prompt tp">${esc(it.lang==="en"?e.en:e.vi)}</div><p class="muted" style="margin:0">${esc(it.lang==="en"?e.vi:e.en)}${e.sub?` · ${esc(e.sub)}`:""}</p>${st.hint&&!st.res?`<p class="q" lang="fr" style="margin:0;letter-spacing:.12em;font-family:var(--display)">${esc(hintOf(e.fr))}</p>`:""}`;
+      :`<div class="prompt tp">${esc(it.lang==="en"?e.en:e.vi)}</div><p class="muted" style="margin:0">${[it.lang==="en"?e.vi:e.en,e.sub].filter(Boolean).map(esc).join(" · ")}</p>${st.hint&&!st.res?`<p class="q" lang="fr" style="margin:0;letter-spacing:.12em;font-family:var(--display)">${esc(hintOf(e.fr))}</p>`:""}`;
     body+=`<label class="ans-field" for="a-in"><span>Nhập từ tiếng Pháp</span><input type="text" id="a-in" lang="fr" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Gõ từ tiếng Pháp…" class="${st.res?"is-"+st.res:""}" ${st.res?"disabled":""} value="${esc(st.val||"")}"></label>${st.res?"":ACCBAR}`;
     if(st.res){acts=`<button class="btn big" id="a-next">Tiếp tục <kbd>Enter</kbd></button>`;}
     else acts=`<button class="btn big" id="a-check">Kiểm tra <kbd>Enter</kbd></button>${isC||st.hint?"":`<button class="btn mid" id="a-hint">Gợi ý chữ đầu</button>`}<button class="btn ghost" id="a-idk">Em không nhớ</button><span class="kbd-hint">Nhấn Enter để chấm</span>`;
@@ -393,15 +422,16 @@ function viewSummary(){
   const missed=[...new Map(bad.filter(x=>x.item.e).map(x=>[x.item.e.key,x.item.e])).values()];
   if(!sess.items.length){
     main.innerHTML=`<section class="sheet fold summary"><span class="tape sage">tout est fait</span><h1 style="margin-top:14px">Hôm nay em đã ôn xong.</h1><p class="lede" style="margin:10px auto 24px">Không còn từ nào đến hạn trong phạm vi này. Em có thể học thêm từ mới ở mục Từ vựng, hoặc làm một bài học.</p><button class="btn" id="s-home">Về trang Hôm nay</button></section>`;
-    $("#s-home").onclick=()=>go("today");return;
+    $("#s-home").onclick=()=>go(sess.from==="rd"?"rd":"today");return;
   }
   main.innerHTML=`<section class="sheet fold summary"><span class="tape sage">séance terminée</span>
   <div class="big" style="margin-top:18px">${r.length?Math.round(ok/r.length*100):0}%</div><p class="muted" style="margin:6px 0 0">câu trả lời đúng ngay lần đầu</p>
   <div class="sum-row"><div><b>${r.length}</b><span>lượt</span></div><div><b>${ok}</b><span>đúng</span></div><div><b>${bad.length}</b><span>cần ôn lại</span></div><div><b>${streak()}</b><span>ngày liên tiếp</span></div></div>
   ${missed.length?`<div style="text-align:left;max-width:640px;margin:0 auto 26px"><p class="eyebrow" style="margin-bottom:8px">Những từ sẽ quay lại sớm</p><div class="words">${missed.map(wordHTML).join("")}</div></div>`:""}
-  <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap"><button class="btn" id="s-home">Về trang Hôm nay</button><button class="btn ghost" id="s-more">Ôn thêm một phiên</button></div></section>`;
-  $("#s-home").onclick=()=>go(sess.from==="lex"?"lex":"today");
-  $("#s-more").onclick=()=>sess.typing?startTyping(sess.scope,sess.from):startSession(sess.scope,sess.from);
+  ${sess.pass?`<div style="max-width:520px;margin:0 auto 22px;display:grid;gap:8px"><p class="eyebrow">Ôn một lượt · lượt ${passState().round}</p><div class="mbar"><i class="l3" style="width:${Math.min(100,passState().i/WORDS.length*100)}%"></i></div><p class="small muted" style="margin:0">Đã đi qua ${Math.min(passState().i,WORDS.length)} / ${WORDS.length} từ${passState().i<WORDS.length&&WORDS[passState().i]?` · đợt sau bắt đầu ở «${esc(TBYID[WORDS[passState().i].topic].title)}»`:" · xong một lượt!"}</p></div>`:""}
+  <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap"><button class="btn" id="s-home">${sess.from==="rd"?"Về Reading":sess.from==="lex"?"Về Từ vựng":"Về trang Hôm nay"}</button><button class="btn ghost" id="s-more">${sess.pass?"Ôn đợt tiếp theo":"Ôn thêm một phiên"}</button></div></section>`;
+  $("#s-home").onclick=()=>go(sess.from==="lex"||sess.from==="rd"?sess.from:"today");
+  $("#s-more").onclick=()=>sess.pass?startPass():sess.typing?startTyping(sess.scope,sess.from):startSession(sess.scope,sess.from);
 }
 let lastVerdict=0;
 function markVerdict(){lastVerdict=Date.now();}
@@ -621,10 +651,20 @@ function viewLex(){
     const s=strip(norm(lexQ));
     if(s){const r=WORDS.filter(e=>strip(norm(e.fr+" "+e.vi+" "+e.en)).includes(s)).slice(0,120);
       body.innerHTML=r.length?`<p class="small muted">${r.length} kết quả</p><div class="words">${r.map(wordHTML).join("")}</div>`:`<div class="empty"><b>Không tìm thấy “${esc(lexQ)}”.</b>Thử gõ ngắn hơn hoặc gõ không dấu.</div>`;return;}
-    body.innerHTML=`<div class="paper" style="margin-bottom:22px;display:grid;gap:10px"><div>${mbar(c)}</div>${legend(c)}</div>
+    const P=passState(),pi=Math.min(P.i,WORDS.length),cur=WORDS[pi],N=PCAP[S.prefs.min]||30,fin=pi>=WORDS.length;
+    body.innerHTML=`<section class="sheet pass-card"><span class="tape navy" style="transform:none">ôn một lượt · lượt ${P.round}</span>
+      <div class="pass-main"><div><h3>Ôn hết ${WORDS.length} từ, lần lượt ${TOPICS.length} chủ điểm</h3>
+      <p class="small muted" style="margin:4px 0 10px">Mỗi đợt ${N} thẻ: nhìn từ tiếng Pháp, tự nhớ nghĩa, lật ra rồi tự chấm. Từ «Chưa nhớ» sẽ được hỏi lại ngay trong đợt và quay lại ở phiên Hôm nay. Dừng lúc nào cũng được, lần sau làm tiếp chỗ cũ.</p>
+      <div class="mbar"><i class="l3" style="width:${pi/WORDS.length*100}%"></i></div>
+      <p class="small" style="margin:8px 0 0"><b>${pi} / ${WORDS.length}</b> từ${fin?" · xong một lượt!":` · đang ở «${esc(TBYID[cur.topic].title)}»${cur.sub?" · "+esc(cur.sub):""}`}</p></div>
+      <div class="pass-acts"><button class="btn" id="ps-go">${fin?"Bắt đầu lượt mới":pi?"Tiếp tục đợt tiếp theo":"Bắt đầu ôn"}</button>
+      <label class="small muted">Nhảy tới chủ điểm <select id="ps-jump"><option value="">…</option>${TOPICS.map(t=>`<option value="${t.id}">${esc(t.title)} (${t.entries.length})</option>`).join("")}</select></label></div></div></section>
+    <div class="paper" style="margin-bottom:22px;display:grid;gap:10px"><div>${mbar(c)}</div>${legend(c)}</div>
     <div class="topics">${TOPICS.map(t=>{const tc=dist(t.entries),due=t.entries.filter(e=>isDue(e.key)).length;
       return `<button class="tcard" data-t="${t.id}"><h3>${esc(t.title)}</h3><p class="small muted" style="margin:0">${esc(t.caption)}</p>${mbar(tc)}<div class="meta"><span>${t.entries.length} từ · ${t.subs.length} nhóm</span>${due?`<span class="due">${due} đến hạn</span>`:`<span>${tc[2]+tc[3]} đã nhớ</span>`}</div></button>`}).join("")}</div>`;
     body.querySelectorAll(".tcard").forEach(b=>b.onclick=()=>{S.topic=b.dataset.t;save();render();window.scrollTo({top:0});});
+    $("#ps-go").onclick=()=>startPass();
+    $("#ps-jump").onchange=e=>{const id=e.target.value;if(!id)return;passState().i=WORDS.findIndex(w=>w.topic===id);save();draw();};
   };
   q.oninput=()=>{lexQ=q.value;draw();};draw();
 }

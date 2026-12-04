@@ -587,6 +587,35 @@ body{background:radial-gradient(circle at 18% 0%,var(--glow),transparent 32rem),
 .tl-until{background:linear-gradient(90deg,transparent,var(--sage-ink));border-radius:0 6px 6px 0}
 .tl-flag{position:absolute;top:50%;width:4px;height:24px;margin:-12px 0 0 -2px;background:var(--coral)}
 @media (max-width:560px){.tl-row{grid-template-columns:1fr;gap:4px}.tl-scale{margin-left:0}}
+/* Ôn một lượt */
+.pass-card{margin-bottom:22px}.pass-card h3{margin:14px 0 0;font-size:20px}
+.pass-main{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:18px 28px;align-items:end}
+.pass-acts{display:grid;gap:10px;justify-items:end}.pass-acts select{font:inherit;margin-left:6px;padding:4px 6px;background:var(--sheet);color:var(--ink);border:1px solid var(--line)}
+@media (max-width:760px){.pass-main{grid-template-columns:minmax(0,1fr)}.pass-acts{justify-items:start}}
+/* Reading */
+.rd-th{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:8px 16px;margin:30px 0 10px}.rd-th .rd-h{margin:0}.rd-th .acts{display:flex;gap:8px}.rd-th .acts .btn,.rd-acts .btn{padding:8px 14px;font-size:13px}
+.rd-th + .mbar{margin-bottom:12px}.rd-due{color:var(--coral)}
+.rd-acts{display:flex;gap:8px;margin:-4px 0 12px}
+.rd-h{font-size:20px;margin:30px 0 14px}.rd-h small{font-size:13px;font-weight:600;color:var(--ink-faint);margin-left:6px}
+.rd-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,340px);gap:24px;align-items:start}
+.rd-main{display:grid;gap:18px;min-width:0}
+.rd-sh{margin:0 0 12px;font-size:16px}.rd-sh small{display:block;font-weight:600;color:var(--ink-soft);font-size:12px;margin-top:2px}
+.rd-line{display:flex;gap:10px;align-items:flex-start;margin:0 0 10px;font-size:17px;line-height:1.6}
+.rd-line .fr{flex:1;font-family:var(--display)}.rd-line .say{width:28px;height:28px}
+.rd-who{flex:none;width:96px;overflow-wrap:anywhere;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-soft);padding-top:5px}
+.rd-pre{white-space:pre-line;font-size:16px;line-height:1.75;margin:0;overflow-wrap:anywhere}
+.rd-vi{background:var(--sheet);border:1px solid var(--line);padding:12px 18px}.rd-vi summary{cursor:pointer;font-weight:800;font-size:14px}.rd-vi .rd-pre{margin-top:12px}
+.rd-qa dl{margin:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:8px 16px}
+.rd-qa dt{font-weight:700;font-size:14px;color:var(--ink-soft)}.rd-qa dd{margin:0;font-size:15.5px}
+.rd-side{position:sticky;top:18px;background:var(--sheet);border:1px solid var(--line);box-shadow:var(--shadow);padding:16px 18px;max-height:calc(100vh - 36px);overflow:auto}
+.rv-list{display:grid;gap:1px;background:var(--line);border:1px solid var(--line);margin-bottom:10px}
+.rv-wide{grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));background:transparent;border:0;gap:0;padding:0 1px 1px 0}
+.rv-wide .rv-w{border:1px solid var(--line);margin:0 -1px -1px 0}
+.rv-w{background:var(--sheet);padding:9px 12px;display:grid;gap:2px;min-width:0}
+.rv-w .fr{font-family:var(--display);font-size:16.5px;line-height:1.3;cursor:pointer}.rv-w .vi{font-size:13.5px;color:var(--ink-soft)}
+.rv-from{all:unset;cursor:pointer;font-size:11.5px;color:var(--ink-faint);text-decoration:underline;text-underline-offset:2px;justify-self:start}
+.rv-from:hover{color:var(--ink)}
+@media (max-width:860px){.rd-who{width:64px}.rd-grid{grid-template-columns:minmax(0,1fr)}.rd-side{position:static;max-height:none}.rd-qa dl{grid-template-columns:minmax(0,1fr)}.rd-qa dd{margin-bottom:6px}}
 </style>
 
 <div class="app">
@@ -596,6 +625,7 @@ body{background:radial-gradient(circle at 18% 0%,var(--glow),transparent 32rem),
     <button class="nav" data-v="lessons"><svg viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5M8 7h7M8 11h5"/></svg><span>Bài học<span class="fr-l">Leçons</span></span></button>
     <button class="nav" data-v="lex"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="15" rx="1"/><path d="M8 3h12v14"/><path d="M7 11h5M7 15h3"/></svg><span>Từ vựng<span class="fr-l">Lexique</span></span></button>
     <button class="nav" data-v="dlg"><svg viewBox="0 0 24 24"><path d="M4 5h11v8H8l-4 3z"/><path d="M15 9h5v8l-3-2h-6v-2"/></svg><span>Hội thoại<span class="fr-l">Dialogues</span></span></button>
+    <button class="nav" data-v="rd"><svg viewBox="0 0 24 24"><path d="M2 5c3-1.5 6.5-1.5 10 1v14c-3.5-2.5-7-2.5-10-1z"/><path d="M22 5c-3-1.5-6.5-1.5-10 1v14c3.5-2.5 7-2.5 10-1z"/></svg><span>Reading<span class="fr-l">Lecture</span></span></button>
     <button class="nav" data-v="wr"><svg viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/></svg><span>Viết<span class="fr-l">Écrire</span></span></button>
     <button class="nav theme" id="theme-btn" aria-label="Đổi giao diện sáng / tối"></button>
     <div class="rail-foot" id="rail-foot"></div>
