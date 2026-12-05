@@ -958,7 +958,7 @@ function viewReading(r){
    <a class="btn ghost" href="${url}" target="_blank" rel="noopener" style="padding:8px 14px;font-size:13px">Mở ${esc(ln)} trên Canva ↗</a></div>
   <header class="head"><div><p class="eyebrow">${esc(r.topic)} · ${esc(r.kind)}</p><h1>${esc(r.title)}</h1><p class="lede">${esc(r.gist)}</p></div></header>
   <div class="rd-grid"><div class="rd-main">${frBlock}${viBlock}${noText}${qa}${r.note?`<p class="dlg-note">${esc(r.note)}</p>`:""}</div>
-  <aside class="rd-side"><h3 class="rd-sh">Từ vựng · ${(r.vocab||[]).length}</h3><div class="rd-acts"><button class="btn ghost" id="rd-learn">Thẻ lật</button><button class="btn" id="rd-type">Gõ từ</button></div><div class="rv-list">${(r.vocab||[]).map(([f,v])=>rvWord(f,v)).join("")}</div><p class="small muted">Bấm vào từ tiếng Pháp để nghe.</p></aside></div>
+  <aside class="rd-side"><h3 class="rd-sh">Từ vựng · ${(r.vocab||[]).length}</h3><div class="rd-acts"><button class="btn ghost" id="rd-learn">Thẻ lật</button><button class="btn" id="rd-type">Gõ từ</button><button class="btn ghost" id="rd-dict">Nghe chép</button></div><div class="rv-list">${(r.vocab||[]).map(([f,v])=>rvWord(f,v)).join("")}</div><p class="small muted">Bấm vào từ tiếng Pháp để nghe.</p></aside></div>
   <div class="pager" style="margin-top:26px">${prev?`<button class="btn ghost" data-go="${prev.id}">← ${esc(prev.title)}</button>`:"<span></span>"}
    <button class="btn ${done[r.id]?"ghost":""}" id="rd-done">${done[r.id]?"✓ Đã đọc":"Đánh dấu đã đọc"}</button>
    ${next?`<button class="btn ghost" data-go="${next.id}">${esc(next.title)} →</button>`:"<span></span>"}</div>`;
@@ -966,6 +966,7 @@ function viewReading(r){
   $("#rd-done").onclick=()=>{done[r.id]=!done[r.id];save();render();};
   $("#rd-learn").onclick=()=>startSession({rd:1,reading:r.id},"rd");
   $("#rd-type").onclick=()=>startTyping({rd:1,reading:r.id},"rd");
+  $("#rd-dict").onclick=()=>startDictation({rd:1,reading:r.id},"rd");
   const d=main.querySelector(".rd-vi");if(d)d.ontoggle=()=>{S.rdVi=d.open;save();};
   main.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>{S.rd=b.dataset.go;save();render();window.scrollTo({top:0});});
 }
@@ -980,9 +981,10 @@ function viewReadVocab(){
       body.innerHTML=r.length?`<p class="small muted">${r.length} kết quả</p><div class="rv-list rv-wide">${r.map(e=>rvWord(e.fr,e.vi,e.r)).join("")}</div>`:`<div class="empty"><b>Không tìm thấy “${esc(readQ)}”.</b>Thử gõ ngắn hơn hoặc gõ không dấu.</div>`;}
     else body.innerHTML=RTOPICS.map(t=>{const es=RVOCAB.filter(e=>e.r.topic===t),ws=RWORDS.filter(w=>w.rdTopic===t),c=dist(ws),due=ws.filter(w=>isDue(w.key)).length;
       return `<div class="rd-th"><h2 class="rd-h">${esc(t)} <small>${es.length} từ · ${c[2]+c[3]} đã nhớ${due?` · <b class="rd-due">${due} đến hạn</b>`:""}</small></h2>
-      <div class="acts"><button class="btn ghost" data-rlearn="${esc(t)}">Thẻ lật</button><button class="btn" data-rtype="${esc(t)}">Gõ từ</button></div></div>${mbar(c)}<div class="rv-list rv-wide">${es.map(e=>rvWord(e.fr,e.vi,e.r)).join("")}</div>`;}).join("");
+      <div class="acts"><button class="btn ghost" data-rlearn="${esc(t)}">Thẻ lật</button><button class="btn" data-rtype="${esc(t)}">Gõ từ</button><button class="btn ghost" data-rdict="${esc(t)}">Nghe chép</button></div></div>${mbar(c)}<div class="rv-list rv-wide">${es.map(e=>rvWord(e.fr,e.vi,e.r)).join("")}</div>`;}).join("");
     body.querySelectorAll("[data-rlearn]").forEach(b=>b.onclick=()=>startSession({rd:1,rdTopic:b.dataset.rlearn},"rd"));
     body.querySelectorAll("[data-rtype]").forEach(b=>b.onclick=()=>startTyping({rd:1,rdTopic:b.dataset.rtype},"rd"));
+    body.querySelectorAll("[data-rdict]").forEach(b=>b.onclick=()=>startDictation({rd:1,rdTopic:b.dataset.rdict},"rd"));
     body.querySelectorAll("[data-rd]").forEach(b=>b.onclick=()=>{S.rd=b.dataset.rd;save();render();window.scrollTo({top:0});});};
   q.oninput=()=>{readQ=q.value;draw();};draw();
   $("#rd-back").onclick=()=>{S.rd=null;save();render();};
