@@ -589,6 +589,7 @@ body{background:radial-gradient(circle at 18% 0%,var(--glow),transparent 32rem),
 .tl-flag{position:absolute;top:50%;width:4px;height:24px;margin:-12px 0 0 -2px;background:var(--coral)}
 @media (max-width:560px){.tl-row{grid-template-columns:1fr;gap:4px}.tl-scale{margin-left:0}}
 /* Listening */
+.btn.ico{padding:10px 14px}.btn.ico svg{height:26px;width:auto;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.btn.ico[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
 .ls-how{margin-bottom:8px}.ls-how ol{margin:0;padding-left:20px;display:grid;gap:6px}
 mark.dm{background:var(--mustard-soft);color:var(--mustard-ink);border-radius:2px;padding:0 1px;font-weight:800}del.dx{color:var(--coral);text-decoration-thickness:2px}
 /* Ôn một lượt */
@@ -3208,17 +3209,27 @@ function pickVoice(){try{frVoices=speechSynthesis.getVoices().filter(x=>/^fr/i.t
   frVoice=(S.prefs.voice&&frVoices.find(v=>v.name===S.prefs.voice))||frVoices[0]||null;const vp=document.getElementById("voice-sel");if(vp)fillVoices(vp);}catch(e){}}
 try{pickVoice();speechSynthesis.onvoiceschanged=pickVoice;}catch(e){}
 function cleanSay(t){return String(t).replace(/\((?:m|f|fam|e)\.?\)/gi,"").replace(/\((e)\)/g,"$1").replace(/\(.*?\)|\[.*?\]/g,"").replace(/\s*≠.*$/,"").replace(/\s*=\s*/g,", ").replace(/\s+\/\s+/g,", ").replace(/\+/g,"").replace(/…/g,"").replace(/___+/g,", ").replace(/\s+/g," ").trim();}
-function speakTTS(t,rate){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(cleanSay(t));u.lang=frVoice?frVoice.lang:"fr-FR";if(frVoice)u.voice=frVoice;u.rate=rate||S.prefs.rate||.9;u.pitch=1;speechSynthesis.speak(u);}catch(e){}}
+function speakTTS(t,rate,onEnd){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(cleanSay(t));u.lang=frVoice?frVoice.lang:"fr-FR";if(frVoice)u.voice=frVoice;u.rate=rate||S.prefs.rate||.9;u.pitch=1;if(onEnd)u.onend=onEnd;speechSynthesis.speak(u);}catch(e){}}
 /* Từ vựng có sẵn file mp3 (giọng Yvette, Microsoft Neural) trong thư mục audio/; chưa có thì dùng giọng máy */
 let curAudio=null;
-function speak(t,rate){
+const SLOWRATE=.45; /* nghe chậm: tương đương 0,5x so với tốc độ thường */
+let loopOn=false,loopId=0,loopTimer=null;
+function stopLoop(){loopOn=false;loopId++;clearTimeout(loopTimer);}
+function startLoop(t,rate){
+  stopLoop();loopOn=true;const id=++loopId;
+  const tick=()=>{if(!loopOn||id!==loopId)return;speak(t,rate,()=>{if(loopOn&&id===loopId)loopTimer=setTimeout(tick,1400);},true);};
+  tick();
+}
+function speak(t,rate,onEnd,keepLoop){
+  if(!keepLoop)stopLoop(); /* đọc bình thường thì dừng vòng lặp đang chạy */
   try{speechSynthesis.cancel();}catch(e){}
   if(curAudio){try{curAudio.pause();}catch(e){}curAudio=null;}
   const f=typeof AUDIO!=="undefined"&&AUDIO[cleanSay(t)];
-  if(f){try{const a=new Audio("audio/"+f+".mp3");a.preservesPitch=true;a.playbackRate=Math.min(1.6,Math.max(.6,(rate||S.prefs.rate||.9)/.9));curAudio=a;
-    let fell=false;const fb=()=>{if(fell||curAudio!==a)return;fell=true;speakTTS(t,rate);}; /* chỉ quay về giọng máy một lần, và chỉ khi chưa bấm từ khác */
+  if(f){try{const a=new Audio("audio/"+f+".mp3");a.preservesPitch=true;a.playbackRate=Math.min(1.6,Math.max(.4,(rate||S.prefs.rate||.9)/.9));curAudio=a;
+    let fell=false;const fb=()=>{if(fell||curAudio!==a)return;fell=true;speakTTS(t,rate,onEnd);}; /* chỉ quay về giọng máy một lần, và chỉ khi chưa bấm từ khác */
+    if(onEnd)a.addEventListener("ended",()=>{if(curAudio===a)onEnd();});
     a.onerror=fb;const p=a.play();if(p&&p.catch)p.catch(fb);return;}catch(e){}}
-  speakTTS(t,rate);
+  speakTTS(t,rate,onEnd);
 }
 function fillVoices(sel){sel.innerHTML=frVoices.length?frVoices.map((v,i)=>`<option value="${esc(v.name)}" ${frVoice&&v.name===frVoice.name?"selected":""}>${esc(v.name)} · ${v.lang}${i===0?" (gợi ý)":""}</option>`).join(""):`<option>Máy này chưa có giọng tiếng Pháp</option>`;}
 function voicePanel(){return `<section class="paper voice-panel"><p class="eyebrow">Giọng đọc tiếng Pháp</p>
@@ -3262,7 +3273,7 @@ function chrome(){
   const bd=$("#due-badge");bd.hidden=!d;bd.textContent=d;
   const st=streak();$("#rail-foot").innerHTML=`<b>${st}</b>ngày liên tiếp<br><span>${WORDS.filter(e=>lvl(e.key)>=2).length} từ đã nhớ</span>`;
 }
-function render(){chrome();({today:viewToday,lessons:viewLessons,lex:viewLex,dlg:viewDlg,rd:viewRead,ls:viewListen,wr:viewWrite,session:viewSession}[S.view]||viewToday)();}
+function render(){if(S.view!=="session")stopLoop();chrome();({today:viewToday,lessons:viewLessons,lex:viewLex,dlg:viewDlg,rd:viewRead,ls:viewListen,wr:viewWrite,session:viewSession}[S.view]||viewToday)();}
 
 /* ================= phiên ôn ================= */
 const CAPS={5:{due:10,nw:4,ex:2},15:{due:25,nw:8,ex:5},30:{due:50,nw:15,ex:10}};
@@ -3386,7 +3397,7 @@ function viewListen(){
   const learnedAll=ALLW.filter(e=>S.srs[e.key]).length;
   main.innerHTML=`<header class="head"><div><p class="eyebrow">Écoute · nghe rồi chép</p><h1>Listening</h1><p class="lede">Nghe giọng Yvette khi chữ đang ẩn, gõ lại đúng chữ em nghe, rồi so từng chữ cái. Cách nhanh nhất để nối mặt chữ với âm thanh.</p></div>
   <div class="paper small" style="min-width:180px"><span class="eyebrow">Hôm nay</span><div><b style="font-size:26px">${dl.ok}</b> / ${dl.n} câu đúng</div></div></header>
-  <div class="paper ls-how"><ol><li><b>Nghe</b> tự động. Bấm loa hoặc «Nghe chậm» để nghe lại, 2 đến 3 lần.</li><li><b>Gõ</b> đúng như tai nghe được, kể cả khi chưa chắc chữ.</li><li><b>So</b> từng chữ cái: chữ thiếu được tô vàng, chữ thừa bị gạch. Chỗ nào lệch là chỗ tai và mắt chưa nối.</li></ol></div>
+  <div class="paper ls-how"><ol><li><b>Nghe</b> tự động. Bấm loa để nghe lại, <b>rùa</b> để nghe chậm, <b>∞</b> để lặp liên tục tới khi em chấm.</li><li><b>Gõ</b> đúng như tai nghe được, kể cả khi chưa chắc chữ.</li><li><b>So</b> từng chữ cái: chữ thiếu được tô vàng, chữ thừa bị gạch. Chỗ nào lệch là chỗ tai và mắt chưa nối.</li></ol></div>
   <h2 class="rd-h">Bắt đầu theo nhóm</h2>
   <div class="lessons">${PRESETS.map(p=>`<button class="lcard" data-pre="${p.id}"><div class="top"><span>${dictPool({preset:p.id}).length} từ</span></div><h3>${esc(p.t)}</h3><p class="small muted" style="margin:0">${esc(p.d)}</p></button>`).join("")}</div>
   <h2 class="rd-h">Theo chủ điểm</h2>
@@ -3395,7 +3406,7 @@ function viewListen(){
   main.querySelectorAll("[data-pre]").forEach(b=>b.onclick=()=>startDictation({preset:b.dataset.pre},"ls"));
   main.querySelectorAll("[data-dt]").forEach(b=>b.onclick=()=>startDictation({topic:b.dataset.dt},"ls"));
 }
-function sessNext(){sess.i++;sess.state=null;render();}
+function sessNext(){stopLoop();sess.i++;sess.state=null;render();}
 function sessResult(item,ok){
   sess.res.push({item,ok});
   if(item.k==="dict"){const d=(S.dict=S.dict||{});const k=dn();d[k]=d[k]||{n:0,ok:0};d[k].n++;if(ok)d[k].ok++;}
@@ -3442,7 +3453,7 @@ function viewSession(){
       body+=`<div class="ans"><div class="main" lang="fr">${th} ${sayBtn(e.fr)}</div>${st.res!=="ok"&&st.val?`<p class="small" style="margin:6px 0 0">Em gõ: <span lang="fr">${yh}</span></p>`:""}<div class="en">${esc(e.vi)}</div>${dictTips(tg).map(x=>`<div class="nt">${x}</div>`).join("")}</div>`;}
     body+=`<label class="ans-field" for="a-in"><span>Gõ từ em nghe được</span><input type="text" id="a-in" lang="fr" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Gõ đúng như em nghe…" class="${st.res?"is-"+st.res:""}" ${st.res?"disabled":""} value="${esc(st.val||"")}"></label>${st.res?"":ACCBAR}`;
     if(st.res)acts=`<button class="btn big" id="a-next">Tiếp tục <kbd>Enter</kbd></button>`;
-    else acts=`<button class="btn big" id="a-check">Kiểm tra <kbd>Enter</kbd></button><button class="btn mid" id="a-slow">Nghe chậm</button><button class="btn ghost" id="a-idk">Em không nghe ra</button><span class="kbd-hint">Nhấn Enter để chấm</span>`;
+    else acts=`<button class="btn big" id="a-check">Kiểm tra <kbd>Enter</kbd></button><button class="btn mid ico" id="a-slow" aria-pressed="${!!S.prefs.dSlow}" title="Nghe chậm (con rùa)" aria-label="Nghe chậm"><svg viewBox="0 0 28 24" aria-hidden="true"><path d="M5 17C5 10.5 9 6.5 14 6.5S23 10.5 23 17Z"/><path d="M14 6.5V17M9.2 9.2C10.7 11.2 11 14 11 17M18.8 9.2C17.3 11.2 17 14 17 17"/><circle cx="25.2" cy="14" r="2.1"/><path d="M8.5 17v3.4M19.5 17v3.4M5 16.6l-2.4 1.8"/></svg></button><button class="btn mid ico" id="a-loop" aria-pressed="${!!S.prefs.dLoop}" title="Lặp lại liên tục (vô cực)" aria-label="Lặp lại liên tục"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12c-2-2.67-4-4-6-4a4 4 0 1 0 0 8c2 0 4-1.33 6-4Zm0 0c2 2.67 4 4 6 4a4 4 0 0 0 0-8c-2 0-4 1.33-6 4Z"/></svg></button><button class="btn ghost" id="a-idk">Em không nghe ra</button><span class="kbd-hint">Nhấn Enter để chấm</span>`;
   }else if(it.k==="type"||it.k==="cloze"){
     const e=it.e,isC=it.k==="cloze";label=isC?"Điền từ còn thiếu vào câu":"Gõ từ này bằng tiếng Pháp";
     body=isC?`<p class="q" lang="fr">${esc(it.c.before)}<b style="border-bottom:2px solid var(--mustard);padding:0 30px">&nbsp;</b>${esc(it.c.after)}</p><p class="muted" style="margin:0">Gợi ý: ${esc(e.vi)}</p>`
@@ -3509,8 +3520,11 @@ function bindSession(it){
   if(inp&&!st.res){setTimeout(()=>{try{inp.focus({preventScroll:true});}catch(e){}},0);}
   main.querySelectorAll(".opt").forEach(b=>b.onclick=()=>{if(st.res)return;const j=+b.dataset.j,x=it.ex.x;st.pick=j;st.res=j===x.a?"ok":"no";markVerdict();chime(st.res==="ok");grade(it.ex.key,st.res==="no"?0:1);if(st.res==="ok")S.done[it.ex.u.id+":"+it.ex.i]=1;sessResult(it,st.res==="ok");render();});
   if(it.k==="intro"&&!st.spoke){st.spoke=1;speak(it.e.fr);}
-  if(it.k==="dict"&&!st.spoke){st.spoke=1;speak(it.e.fr);}
-  const sl=$("#a-slow");if(sl)sl.onclick=()=>{const v=$("#a-in");if(v)st.val=v.value;speak(it.e.fr,.6);if(v)v.focus();};
+  if(it.k==="dict"&&!st.spoke){st.spoke=1;const rt=S.prefs.dSlow?SLOWRATE:undefined;if(S.prefs.dLoop&&!st.res)startLoop(it.e.fr,rt);else speak(it.e.fr,rt);}
+  const sl=$("#a-slow");if(sl)sl.onclick=()=>{const v=$("#a-in");if(v)st.val=v.value;S.prefs.dSlow=!S.prefs.dSlow;save();sl.setAttribute("aria-pressed",!!S.prefs.dSlow);
+    const rt=S.prefs.dSlow?SLOWRATE:undefined;if(S.prefs.dLoop)startLoop(it.e.fr,rt);else speak(it.e.fr,rt);if(v)v.focus();};
+  const lp=$("#a-loop");if(lp)lp.onclick=()=>{const v=$("#a-in");if(v)st.val=v.value;S.prefs.dLoop=!S.prefs.dLoop;save();lp.setAttribute("aria-pressed",!!S.prefs.dLoop);
+    if(S.prefs.dLoop)startLoop(it.e.fr,S.prefs.dSlow?SLOWRATE:undefined);else stopLoop();if(v)v.focus();};
   if(it.k==="recall"&&it.dir!=="vi-fr"&&!st.spoke&&S.prefs.autoPlay!==false){st.spoke=1;speak(it.e.fr);} /* tự đọc khi hiện thẻ Pháp → Việt */
   const pk=$("#a-peek");if(pk)pk.onclick=()=>{st.peek=1;render();};
 }
