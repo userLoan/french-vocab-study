@@ -254,7 +254,7 @@ function chrome(){
   const bd=$("#due-badge");bd.hidden=!d;bd.textContent=d;
   const st=streak();$("#rail-foot").innerHTML=`<b>${st}</b>ngày liên tiếp<br><span>${WORDS.filter(e=>lvl(e.key)>=2).length} từ đã nhớ</span>`;
 }
-function render(){chrome();({today:viewToday,lessons:viewLessons,lex:viewLex,dlg:viewDlg,rd:viewRead,wr:viewWrite,session:viewSession}[S.view]||viewToday)();}
+function render(){chrome();({today:viewToday,lessons:viewLessons,lex:viewLex,dlg:viewDlg,rd:viewRead,ls:viewListen,wr:viewWrite,session:viewSession}[S.view]||viewToday)();}
 
 /* ================= phiên ôn ================= */
 const CAPS={5:{due:10,nw:4,ex:2},15:{due:25,nw:8,ex:5},30:{due:50,nw:15,ex:10}};
@@ -324,15 +324,80 @@ function startPass(){
   sess={items,i:0,res:[],from:"lex",scope:null,pass:true,passTail:j>=WORDS.length,state:null,requeue:{}};
   S.view="session";save();render();window.scrollTo({top:0});
 }
+/* ================= Listening: nghe rồi chép ================= */
+const DCAP={5:8,15:15,30:25,inf:1e9};
+const dictable=e=>{const t=cleanSay(e.fr);return !!t&&!/[,;≠→+…·\/=]/.test(e.fr)&&!/[,;]/.test(t)&&t.split(/\s+/).length<=6&&e.fr.length<=40;};
+const ALLW=WORDS.concat(RWORDS);
+const PRESETS=[
+ {id:"weak",t:"Từ em hay quên",d:"Từ em đã học nhưng chưa nhớ chắc (Chưa nhớ, Đang học).",f:e=>!!S.srs[e.key]&&S.srs[e.key].b<=2},
+ {id:"refl",t:"Động từ phản thân (se / s')",d:"se dépêcher, s'endormir… chỗ chữ và âm lệch nhau nhiều nhất.",f:e=>/^(se |s['’])/i.test(e.fr.trim())},
+ {id:"elis",t:"Rút gọn: l', d', j', s'",d:"l'école, d'accord… dính liền vào từ sau nên tai khó tách.",f:e=>/(^|\s)(l|d|j|s|n|m|t|qu)['’]/i.test(e.fr)},
+ {id:"long",t:"Cụm từ dài (3 từ trở lên)",d:"Luyện tai nghe cả cụm liền mạch thay vì từng chữ.",f:e=>cleanSay(e.fr).split(/\s+/).length>=3},
+ {id:"learned",t:"Tất cả từ đã học",d:"Ngẫu nhiên trong những từ em đã gặp.",f:e=>!!S.srs[e.key]},
+ {id:"fresh",t:"Từ mới chưa học",d:"Nghe trước khi thấy chữ: thử đoán chữ bằng tai.",f:e=>!S.srs[e.key]}
+];
+function dictPool(scope){
+  let pool=ALLW;
+  if(scope.preset){const P=PRESETS.find(p=>p.id===scope.preset);pool=pool.filter(P.f);}
+  else if(scope.rd){pool=rdPool(scope);}
+  else if(scope.topic){pool=WORDS.filter(e=>e.topic===scope.topic&&(!scope.sub||e.sub===scope.sub));}
+  const seen=new Set();
+  return pool.filter(e=>dictable(e)&&live(e)).filter(e=>{const k=cleanSay(e.fr);if(seen.has(k))return false;seen.add(k);return true;});
+}
+function startDictation(scope,from){
+  let pick=dictPool(scope);
+  pick=scope.preset==="weak"?pick.sort((a,b)=>S.srs[a.key].b-S.srs[b.key].b||(S.srs[a.key].last||0)-(S.srs[b.key].last||0)):shuffle(pick);
+  pick=shuffle(pick.slice(0,DCAP[S.prefs.min]||15));
+  sess={items:pick.map(e=>({k:"dict",e})),i:0,res:[],from:from||"ls",scope,dict:true,state:null,requeue:{}};
+  S.view="session";save();render();window.scrollTo({top:0});
+}
+const dictTarget=e=>e.fr.replace(/\[.*?\]/g,"").replace(/\s*\([^)]*\)/g,"").trim();
+function lcsMask(a,b){
+  const A=[...a.toLowerCase().replace(/[’`´]/g,"'")],B=[...b.toLowerCase().replace(/[’`´]/g,"'")],n=A.length,m=B.length;
+  const L=Array.from({length:n+1},()=>new Uint16Array(m+1));
+  for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)L[i][j]=A[i]===B[j]?L[i+1][j+1]+1:Math.max(L[i+1][j],L[i][j+1]);
+  const ma=Array(n).fill(false),mb=Array(m).fill(false);let i=0,j=0;
+  while(i<n&&j<m){if(A[i]===B[j]){ma[i]=mb[j]=true;i++;j++;}else if(L[i+1][j]>=L[i][j+1])i++;else j++;}
+  return [ma,mb];
+}
+function diffHTML(target,typed){
+  const [ma,mb]=lcsMask(target,typed),T=[...target],Y=[...typed];
+  return [T.map((c,i)=>ma[i]?esc(c):`<mark class="dm">${esc(c)}</mark>`).join(""),Y.map((c,i)=>mb[i]?esc(c):`<del class="dx">${esc(c)}</del>`).join("")];
+}
+function dictTips(tg){
+  const l=tg.toLowerCase(),t=[];
+  if(/^(se |s['’])/.test(l))t.push("Động từ phản thân: <b>se / s'</b> đọc nhẹ và nối liền với động từ, nghe như một từ.");
+  if(/(^|\s)(l|d|j|n|m|t|qu)['’]\p{L}/u.test(l))t.push("Rút gọn: <b>l' d' j'…</b> dính liền vào từ sau (l'école nghe như «lê-côl»).");
+  if(/(^|\s)(les|des|ces|mes|tes|ses|nous|vous|ils|elles|aux|deux|trois|six|dix)\s+[aeiouyhéèêàâîôûœ]/.test(l))t.push("Nối âm (liaison): chữ <b>s</b> cuối được đọc thành «z» khi từ sau bắt đầu bằng nguyên âm.");
+  if(/[éèêëàâùûôîï]/.test(l))t.push("Dấu (é è ê à ô…) rất khó «nghe» ra, hãy ghi nhớ chúng theo từng từ.");
+  if(/(ent|[stdxz])$/.test(l))t.push("Phụ âm cuối thường <b>câm</b>: có chữ trên giấy nhưng tai không nghe thấy.");
+  return t.slice(0,2);
+}
+function viewListen(){
+  const dl=(S.dict||{})[dn()]||{n:0,ok:0};
+  const learnedAll=ALLW.filter(e=>S.srs[e.key]).length;
+  main.innerHTML=`<header class="head"><div><p class="eyebrow">Écoute · nghe rồi chép</p><h1>Listening</h1><p class="lede">Nghe giọng Yvette khi chữ đang ẩn, gõ lại đúng chữ em nghe, rồi so từng chữ cái. Cách nhanh nhất để nối mặt chữ với âm thanh.</p></div>
+  <div class="paper small" style="min-width:180px"><span class="eyebrow">Hôm nay</span><div><b style="font-size:26px">${dl.ok}</b> / ${dl.n} câu đúng</div></div></header>
+  <div class="paper ls-how"><ol><li><b>Nghe</b> tự động. Bấm loa hoặc «Nghe chậm» để nghe lại, 2 đến 3 lần.</li><li><b>Gõ</b> đúng như tai nghe được, kể cả khi chưa chắc chữ.</li><li><b>So</b> từng chữ cái: chữ thiếu được tô vàng, chữ thừa bị gạch. Chỗ nào lệch là chỗ tai và mắt chưa nối.</li></ol></div>
+  <h2 class="rd-h">Bắt đầu theo nhóm</h2>
+  <div class="lessons">${PRESETS.map(p=>`<button class="lcard" data-pre="${p.id}"><div class="top"><span>${dictPool({preset:p.id}).length} từ</span></div><h3>${esc(p.t)}</h3><p class="small muted" style="margin:0">${esc(p.d)}</p></button>`).join("")}</div>
+  <h2 class="rd-h">Theo chủ điểm</h2>
+  <div class="topics">${TOPICS.map(t=>`<button class="tcard" data-dt="${t.id}"><h3>${esc(t.title)}</h3><p class="small muted" style="margin:0">${esc(t.caption)}</p><div class="meta"><span>${dictPool({topic:t.id}).length} từ nghe chép được</span></div></button>`).join("")}</div>
+  <p class="foot">Từ đã Thuộc được bỏ qua. Bật «Ôn cả từ đã thuộc» ở trang Hôm nay nếu muốn nghe lại. Số từ mỗi phiên theo mục «Thời lượng».</p>`;
+  main.querySelectorAll("[data-pre]").forEach(b=>b.onclick=()=>startDictation({preset:b.dataset.pre},"ls"));
+  main.querySelectorAll("[data-dt]").forEach(b=>b.onclick=()=>startDictation({topic:b.dataset.dt},"ls"));
+}
 function sessNext(){sess.i++;sess.state=null;render();}
 function sessResult(item,ok){
   sess.res.push({item,ok});
+  if(item.k==="dict"){const d=(S.dict=S.dict||{});const k=dn();d[k]=d[k]||{n:0,ok:0};d[k].n++;if(ok)d[k].ok++;}
   if(sess.pass&&item.pi!=null){const P=passState();P.i=Math.max(P.i,item.pi+1);}
   if(!ok){const id=(item.e&&item.e.key)||(item.ex&&item.ex.key);sess.requeue[id]=(sess.requeue[id]||0)+1;
-    if(sess.requeue[id]<=1){const again=item.e?(sess.typing?{k:"type",e:item.e,lang:item.lang}:{k:"recall",e:item.e,dir:"fr-vi"}):item;sess.items.splice(Math.min(sess.items.length,sess.i+4),0,again);}}
+    if(sess.requeue[id]<=1){const again=item.e?(sess.dict?{k:"dict",e:item.e}:sess.typing?{k:"type",e:item.e,lang:item.lang}:{k:"recall",e:item.e,dir:"fr-vi"}):item;sess.items.splice(Math.min(sess.items.length,sess.i+4),0,again);}}
   save();chrome();
 }
 function sessSide(it,st){
+  if(it.k==="dict")return sideHTML(st,dictTarget(it.e),"","Nghe 2 đến 3 lần rồi gõ đúng như em nghe được. Sai dấu vẫn được chấp nhận và trang sẽ nhắc dấu đúng.",true);
   if(it.k==="type"||it.k==="cloze")return sideHTML(st,it.k==="cloze"?it.c.ans:it.e.fr,"","Thử nhớ lại từ trong đầu trước, rồi gõ đáp án và nhấn Enter.",true);
   if(it.k==="ex"){const x=it.ex.x;return sideHTML(st,x.t==="m"?untag(x.o[x.a]):x.a[0],x.w||"",x.t==="m"?"Chọn một đáp án, hoặc bấm phím 1, 2, 3.":"Gõ đáp án rồi nhấn Enter.",x.t!=="m");}
   if(it.k==="intro")return `<aside class="fbside"><span class="tape">từ mới</span><p>Nghe phát âm, đọc to 2 lần. Vài lượt nữa carnet sẽ hỏi lại từ này.</p></aside>`;
@@ -362,6 +427,14 @@ function viewSession(){
     if(st.shown){body+=`<div class="ans"><div class="main" ${fr2vi?"":'lang="fr"'}>${esc(fr2vi?e.vi:e.fr)} ${fr2vi?"":sayBtn(e.fr)}</div><div class="en">${esc(e.en)}</div>${e.nt?`<div class="nt">${esc(e.nt)}</div>`:""}</div>`;
       acts=`<button class="btn bad" data-g="0">Chưa nhớ <kbd>1</kbd></button><button class="btn mid" data-g="1">Nhớ, hơi chậm <kbd>2</kbd></button><button class="btn good" data-g="2">Nhớ ngay <kbd>3</kbd></button>`;}
     else{if(!hide)body+=`<p class="muted" style="margin:0">Tự nhớ lại trong đầu trước, rồi mới lật đáp án.</p>`;acts=`<button class="btn big" id="a-show">Lật đáp án <kbd>Space</kbd></button>`;}
+  }else if(it.k==="dict"){
+    const e=it.e,tg=dictTarget(e),nw=tg.split(/\s+/).length;label="Nghe rồi gõ lại"+(e.sub?` · ${esc(e.sub)}`:"");
+    body=`<div class="prompt lf">${sayBtn(e.fr)}<span>Em nghe được gì?</span></div><p class="muted" style="margin:0">${nw} từ · ${tg.replace(/[\s'’\-]/g,"").length} chữ cái. Chữ đang ẩn.</p>`;
+    if(st.res){const [th,yh]=st.res==="ok"?[esc(tg),""]:diffHTML(tg,st.val||"");
+      body+=`<div class="ans"><div class="main" lang="fr">${th} ${sayBtn(e.fr)}</div>${st.res!=="ok"&&st.val?`<p class="small" style="margin:6px 0 0">Em gõ: <span lang="fr">${yh}</span></p>`:""}<div class="en">${esc(e.vi)}</div>${dictTips(tg).map(x=>`<div class="nt">${x}</div>`).join("")}</div>`;}
+    body+=`<label class="ans-field" for="a-in"><span>Gõ từ em nghe được</span><input type="text" id="a-in" lang="fr" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Gõ đúng như em nghe…" class="${st.res?"is-"+st.res:""}" ${st.res?"disabled":""} value="${esc(st.val||"")}"></label>${st.res?"":ACCBAR}`;
+    if(st.res)acts=`<button class="btn big" id="a-next">Tiếp tục <kbd>Enter</kbd></button>`;
+    else acts=`<button class="btn big" id="a-check">Kiểm tra <kbd>Enter</kbd></button><button class="btn mid" id="a-slow">Nghe chậm</button><button class="btn ghost" id="a-idk">Em không nghe ra</button><span class="kbd-hint">Nhấn Enter để chấm</span>`;
   }else if(it.k==="type"||it.k==="cloze"){
     const e=it.e,isC=it.k==="cloze";label=isC?"Điền từ còn thiếu vào câu":"Gõ từ này bằng tiếng Pháp";
     body=isC?`<p class="q" lang="fr">${esc(it.c.before)}<b style="border-bottom:2px solid var(--mustard);padding:0 30px">&nbsp;</b>${esc(it.c.after)}</p><p class="muted" style="margin:0">Gợi ý: ${esc(e.vi)}</p>`
@@ -419,7 +492,7 @@ function bindSession(it){
   const inp=$("#a-in");
   const check=give=>{
     if(it.k==="ex"){const r=give?"no":judge(inp.value,it.ex.x.a);if(!r){inp.focus();return;}st.val=inp.value;st.res=r;markVerdict();chime(r!=="no");grade(it.ex.key,r==="no"?0:1);if(r!=="no")S.done[it.ex.u.id+":"+it.ex.i]=1;sessResult(it,r!=="no");}
-    else{const ans=it.k==="cloze"?[it.c.ans,...accepted(it.e.fr,"fr")]:accepted(it.e.fr,"fr");const r=give?"no":judge(inp.value,ans);if(!r){inp.focus();return;}st.val=inp.value;st.res=r;markVerdict();chime(r!=="no");grade(it.e.key,r==="no"?0:1);sessResult(it,r!=="no");if(r!=="no")speak(it.e.fr);}
+    else{const ans=it.k==="cloze"?[it.c.ans,...accepted(it.e.fr,"fr")]:accepted(it.e.fr,"fr");const r=give?"no":judge(inp.value,ans);if(!r){inp.focus();return;}st.val=inp.value;st.res=r;markVerdict();chime(r!=="no");grade(it.e.key,r==="no"?0:1);sessResult(it,r!=="no");if(r!=="no"||it.k==="dict")speak(it.e.fr);}
     render();
   };
   const ck=$("#a-check");if(ck)ck.onclick=()=>check(false);
@@ -428,6 +501,8 @@ function bindSession(it){
   if(inp&&!st.res){setTimeout(()=>{try{inp.focus({preventScroll:true});}catch(e){}},0);}
   main.querySelectorAll(".opt").forEach(b=>b.onclick=()=>{if(st.res)return;const j=+b.dataset.j,x=it.ex.x;st.pick=j;st.res=j===x.a?"ok":"no";markVerdict();chime(st.res==="ok");grade(it.ex.key,st.res==="no"?0:1);if(st.res==="ok")S.done[it.ex.u.id+":"+it.ex.i]=1;sessResult(it,st.res==="ok");render();});
   if(it.k==="intro"&&!st.spoke){st.spoke=1;speak(it.e.fr);}
+  if(it.k==="dict"&&!st.spoke){st.spoke=1;speak(it.e.fr);}
+  const sl=$("#a-slow");if(sl)sl.onclick=()=>{const v=$("#a-in");if(v)st.val=v.value;speak(it.e.fr,.6);if(v)v.focus();};
   if(it.k==="recall"&&it.dir!=="vi-fr"&&!st.spoke&&S.prefs.autoPlay!==false){st.spoke=1;speak(it.e.fr);} /* tự đọc khi hiện thẻ Pháp → Việt */
   const pk=$("#a-peek");if(pk)pk.onclick=()=>{st.peek=1;render();};
 }
@@ -436,17 +511,17 @@ function viewSummary(){
   const r=sess.res,ok=r.filter(x=>x.ok).length,bad=r.filter(x=>!x.ok);
   const missed=[...new Map(bad.filter(x=>x.item.e).map(x=>[x.item.e.key,x.item.e])).values()];
   if(!sess.items.length){
-    main.innerHTML=`<section class="sheet fold summary"><span class="tape sage">tout est fait</span><h1 style="margin-top:14px">Hôm nay em đã ôn xong.</h1><p class="lede" style="margin:10px auto 24px">Không còn từ nào đến hạn trong phạm vi này. Em có thể học thêm từ mới ở mục Từ vựng, hoặc làm một bài học.</p><button class="btn" id="s-home">Về trang Hôm nay</button></section>`;
-    $("#s-home").onclick=()=>go(sess.from==="rd"?"rd":"today");return;
+    main.innerHTML=`<section class="sheet fold summary"><span class="tape sage">tout est fait</span><h1 style="margin-top:14px">Hôm nay em đã ôn xong.</h1><p class="lede" style="margin:10px auto 24px">${sess.dict?"Không có từ nào phù hợp để nghe chép trong nhóm này (có thể tất cả đã Thuộc). Bật «Ôn cả từ đã thuộc» ở trang Hôm nay nếu muốn nghe lại.":"Không còn từ nào đến hạn trong phạm vi này. Em có thể học thêm từ mới ở mục Từ vựng, hoặc làm một bài học."}</p><button class="btn" id="s-home">Về trang Hôm nay</button></section>`;
+    $("#s-home").onclick=()=>go(sess.from==="rd"||sess.from==="ls"?sess.from:"today");return;
   }
   main.innerHTML=`<section class="sheet fold summary"><span class="tape sage">séance terminée</span>
   <div class="big" style="margin-top:18px">${r.length?Math.round(ok/r.length*100):0}%</div><p class="muted" style="margin:6px 0 0">câu trả lời đúng ngay lần đầu</p>
   <div class="sum-row"><div><b>${r.length}</b><span>lượt</span></div><div><b>${ok}</b><span>đúng</span></div><div><b>${bad.length}</b><span>cần ôn lại</span></div><div><b>${streak()}</b><span>ngày liên tiếp</span></div></div>
   ${missed.length?`<div style="text-align:left;max-width:640px;margin:0 auto 26px"><p class="eyebrow" style="margin-bottom:8px">Những từ sẽ quay lại sớm</p><div class="words">${missed.map(wordHTML).join("")}</div></div>`:""}
   ${sess.pass?`<div style="max-width:520px;margin:0 auto 22px;display:grid;gap:8px"><p class="eyebrow">Ôn một lượt · lượt ${passState().round}</p><div class="mbar"><i class="l3" style="width:${Math.min(100,passState().i/WORDS.length*100)}%"></i></div><p class="small muted" style="margin:0">Đã đi qua ${Math.min(passState().i,WORDS.length)} / ${WORDS.length} từ${passState().i<WORDS.length&&WORDS[passState().i]?` · đợt sau bắt đầu ở «${esc(TBYID[WORDS[passState().i].topic].title)}»`:" · xong một lượt!"}</p></div>`:""}
-  <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap"><button class="btn" id="s-home">${sess.from==="rd"?"Về Reading":sess.from==="lex"?"Về Từ vựng":"Về trang Hôm nay"}</button><button class="btn ghost" id="s-more">${sess.pass?"Ôn đợt tiếp theo":"Ôn thêm một phiên"}</button></div></section>`;
-  $("#s-home").onclick=()=>go(sess.from==="lex"||sess.from==="rd"?sess.from:"today");
-  $("#s-more").onclick=()=>sess.pass?startPass():sess.typing?startTyping(sess.scope,sess.from):startSession(sess.scope,sess.from);
+  <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap"><button class="btn" id="s-home">${sess.from==="rd"?"Về Reading":sess.from==="lex"?"Về Từ vựng":sess.from==="ls"?"Về Listening":"Về trang Hôm nay"}</button><button class="btn ghost" id="s-more">${sess.pass?"Ôn đợt tiếp theo":"Ôn thêm một phiên"}</button></div></section>`;
+  $("#s-home").onclick=()=>go(sess.from==="lex"||sess.from==="rd"||sess.from==="ls"?sess.from:"today");
+  $("#s-more").onclick=()=>sess.dict?startDictation(sess.scope,sess.from):sess.pass?startPass():sess.typing?startTyping(sess.scope,sess.from):startSession(sess.scope,sess.from);
 }
 let lastVerdict=0;
 function markVerdict(){lastVerdict=Date.now();}
@@ -693,13 +768,14 @@ function viewTopic(t){
   <div style="display:flex;gap:10px;align-items:center"><span class="eyebrow">Hỏi bằng</span><div class="seg" role="group" aria-label="Ngôn ngữ câu hỏi"><button data-tl="vi" aria-pressed="${(S.prefs.tlang||"vi")==="vi"}">Tiếng Việt</button><button data-tl="en" aria-pressed="${S.prefs.tlang==="en"}">Tiếng Anh</button></div></div></div></header>
   <div class="paper" style="margin-bottom:24px;display:grid;gap:10px">${mbar(c)}${legend(c)}</div>
   <div class="chapters">${t.subs.map(s=>{const es=t.entries.filter(e=>e.sub===s),sc=dist(es);return `<div class="chap"><div><h3>${esc(s)}</h3><span class="meta">${es.length} từ · ${sc[2]+sc[3]} đã nhớ</span></div>${mbar(sc)}
-    <div class="acts"><button class="btn ghost" data-open="${esc(s)}" aria-expanded="${open===s}">${open===s?"Ẩn từ":"Xem từ"}</button><button class="btn ghost" data-learn="${esc(s)}">Thẻ lật</button><button class="btn" data-type="${esc(s)}">Gõ từ</button></div>
+    <div class="acts"><button class="btn ghost" data-open="${esc(s)}" aria-expanded="${open===s}">${open===s?"Ẩn từ":"Xem từ"}</button><button class="btn ghost" data-learn="${esc(s)}">Thẻ lật</button><button class="btn" data-type="${esc(s)}">Gõ từ</button><button class="btn ghost" data-dict="${esc(s)}">Nghe chép</button></div>
     ${open===s?`<div class="words">${es.map(wordHTML).join("")}</div>`:""}</div>`}).join("")}</div>
   <p class="foot">Chấm màu trước mỗi từ: xám Mới · vàng Đang học · xanh nhạt Nhớ · xanh đậm Thuộc. Bấm từ tiếng Pháp để nghe.</p>`;
   $("#t-back").onclick=()=>{S.topic=null;save();render();};
   main.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>{S.open[t.id]=open===b.dataset.open?"":b.dataset.open;save();render();});
   main.querySelectorAll("[data-learn]").forEach(b=>b.onclick=()=>startSession({topic:t.id,sub:b.dataset.learn},"lex"));
   main.querySelectorAll("[data-type]").forEach(b=>b.onclick=()=>startTyping({topic:t.id,sub:b.dataset.type},"lex"));
+  main.querySelectorAll("[data-dict]").forEach(b=>b.onclick=()=>startDictation({topic:t.id,sub:b.dataset.dict},"lex"));
   main.querySelectorAll("[data-tl]").forEach(b=>b.onclick=()=>{S.prefs.tlang=b.dataset.tl;save();render();});
 }
 
